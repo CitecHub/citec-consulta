@@ -171,6 +171,12 @@ button.pri{width:100%;margin-top:12px;font-size:16px;padding:14px;border:0;borde
 .dato.clave dd{font:800 21px/1.1 var(--display);font-stretch:80%;color:var(--lima)}
 .fx{display:flex;justify-content:space-between;gap:10px;padding:12px 0;border-top:1px solid var(--bd)}
 .fx:first-of-type{border-top:0}
+/* Deuda (solo perfiles autorizados) */
+.deuda-cab{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;padding:14px 0 12px;border-bottom:1px solid var(--bd)}
+.deuda-tot{font:800 34px/1 var(--display);font-stretch:75%;color:var(--bad);margin-top:4px}
+.deuda-cab+.fx{border-top:0}
+.fx-monto{font:800 19px/1.1 var(--display);font-stretch:80%}
+.fx .sub.v-bad{color:var(--bad)}.fx .sub.v-warn{color:var(--warn)}
 .hoja>.name:first-child{font:700 16px var(--display);padding:12px 0 2px}
 .ctbtn{width:100%;display:flex;justify-content:space-between;align-items:center;background:var(--hoja);border:1px solid rgba(150,248,98,.35);border-radius:var(--r-hoja);padding:15px 16px;font-weight:700;color:var(--tx);margin-top:12px;cursor:pointer}
 .ctbtn .sub{color:var(--lima);font-size:18px}
@@ -310,7 +316,7 @@ button.pri{width:100%;margin-top:12px;font-size:16px;padding:14px;border:0;borde
   <div class="cj-tit">¿Qué quieres hacer?</div>
   <div id="cjOps"></div>
   <div class="cj-mas">Aquí irán apareciendo las nuevas funciones de la app.</div>
-  <div class="cj-pie"><div class="cj-ver">CITEC App · versión 22</div></div>
+  <div class="cj-pie"><div class="cj-ver">CITEC App · versión 23</div></div>
 </nav>
 <main>
   <section id="login" class="hidden">

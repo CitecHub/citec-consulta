@@ -207,3 +207,21 @@ header .izq{display:flex;align-items:center;min-width:0}
 #modRb .fila:active{background-color:rgba(150,248,98,.07)}
 @media(prefers-color-scheme:light){#modRb .fila:active{background-color:rgba(44,143,28,.07)}}
 @media(prefers-reduced-motion:reduce){.cj-op,.hambur,.rb-op,.rb-btn,.rb-foto,.rb-sin,.rb-seg button,#modRb .fila{transition:none}.hambur:active,.rb-op:active,.rb-btn:active,.rb-foto:active,.rb-sin:active,.rb-seg button:active{transform:none}}
+
+/* ===== v23: un solo toque en el menú y animaciones de las opciones ===== */
+.cj-op{touch-action:manipulation;overflow:hidden}
+.cj-op .ic{transition:background-color .25s ease,color .25s ease,transform .25s cubic-bezier(.2,.8,.2,1)}
+.cj-op.on .ic{transform:scale(1.04)}
+/* Al abrir el menú, la tarjeta del usuario y las opciones entran en cascada */
+@keyframes cjEntra{from{opacity:0;transform:translateX(-18px)}to{opacity:1;transform:none}}
+.cajon.entra .cj-user,.cajon.entra .cj-tit,.cajon.entra .cj-op,.cajon.entra .cj-mas{animation:cjEntra .42s cubic-bezier(.2,.8,.2,1) both}
+.cajon.entra .cj-user{animation-delay:.06s}.cajon.entra .cj-tit{animation-delay:.1s}
+.cajon.entra .cj-op:nth-child(1){animation-delay:.14s}.cajon.entra .cj-op:nth-child(2){animation-delay:.19s}.cajon.entra .cj-op:nth-child(3){animation-delay:.24s}
+.cajon.entra .cj-mas{animation-delay:.3s}
+/* Al elegir una opción: se ilumina y el ícono hace un pequeño latido */
+@keyframes cjLate{0%{transform:scale(1)}45%{transform:scale(1.14)}100%{transform:scale(1.04)}}
+.cj-op.pulsa{transform:scale(.98)}
+.cj-op.pulsa .ic{animation:cjLate .32s cubic-bezier(.2,.8,.2,1)}
+.cj-op::after{content:"";position:absolute;inset:0;border-radius:inherit;background:radial-gradient(circle at 30% 50%,rgba(150,248,98,.28),transparent 65%);opacity:0;transition:opacity .3s ease;pointer-events:none}
+.cj-op.pulsa::after{opacity:1}
+@media(prefers-reduced-motion:reduce){.cajon.entra *,.cj-op.pulsa .ic{animation:none!important}.cj-op.pulsa{transform:none}.cj-op::after{display:none}}

@@ -114,7 +114,12 @@
 
   // ===================== Menú lateral =====================
   var velo = $('velo'), cajon = $('cajon'), hb = $('hambur');
-  function abrirMenu() { pintarMenu(); velo.classList.add('on'); cajon.classList.add('on'); cajon.setAttribute('aria-hidden', 'false'); hb.setAttribute('aria-expanded', 'true'); }
+  var REDUCIR = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function abrirMenu() {
+    if (cajon.classList.contains('on')) return;
+    pintarMenu(); velo.classList.add('on'); cajon.classList.add('on'); cajon.setAttribute('aria-hidden', 'false'); hb.setAttribute('aria-expanded', 'true');
+    cajon.classList.remove('entra'); void cajon.offsetWidth; cajon.classList.add('entra'); // las opciones entran en cascada
+  }
   function cerrarMenu() { velo.classList.remove('on'); cajon.classList.remove('on'); cajon.setAttribute('aria-hidden', 'true'); hb.setAttribute('aria-expanded', 'false'); }
   hb.onclick = abrirMenu; velo.onclick = cerrarMenu;
   C.abrirMenu = function () { if (st.u) abrirMenu(); };
@@ -124,7 +129,19 @@
     var ic = el('span', 'ic'); ic.innerHTML = icono; b.appendChild(ic);
     var tx = el('span'); tx.appendChild(el('span', 't', t)); tx.appendChild(el('span', 'd', d)); b.appendChild(tx);
     b.appendChild(extra || el('span'));
-    b.onclick = function () { cerrarMenu(); ir(mod); };
+    // Se activa al levantar el dedo, sin esperar el "click" del navegador: en iPhone ese click
+    // a veces no llega en el primer toque y obligaba a tocar dos veces.
+    var x0 = 0, y0 = 0, toque = false, hecho = 0;
+    function elegir() {
+      if (Date.now() - hecho < 600) return; hecho = Date.now();
+      cajon.querySelectorAll('.cj-op.on').forEach(function (o) { o.classList.remove('on'); });
+      b.classList.add('on', 'pulsa');
+      setTimeout(function () { cerrarMenu(); ir(mod, true); }, REDUCIR ? 0 : 140);
+    }
+    b.addEventListener('touchstart', function (e) { var t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; toque = true; }, { passive: true });
+    b.addEventListener('touchmove', function (e) { var t = e.touches[0]; if (Math.abs(t.clientX - x0) > 10 || Math.abs(t.clientY - y0) > 10) toque = false; }, { passive: true });
+    b.addEventListener('touchend', function (e) { if (!toque) return; toque = false; e.preventDefault(); elegir(); });
+    b.addEventListener('click', elegir); // teclado, mouse y cualquier toque que sí traiga su click
     return b;
   }
   function pintarMenu() {
@@ -145,7 +162,7 @@
 
   // ===================== Navegación entre módulos =====================
   var mod = $('modRb');
-  function ir(m) {
+  function ir(m, animar) {
     if (m === 'reembolsos' && !(st.info && st.info.permitido)) m = 'socios';
     if (m === 'revision' && !(st.info && st.info.revisor)) m = 'socios';
     st.modulo = m;
@@ -154,6 +171,9 @@
     mod.classList.toggle('hidden', enSocios);
     if (!enSocios) { pintar(); refrescar(); }
     window.scrollTo(0, 0);
+    // El módulo elegido entra con un deslizamiento suave
+    var vis = enSocios ? $('app') : mod;
+    if (animar && !REDUCIR && vis.animate) vis.animate([{ opacity: 0, transform: 'translateX(28px)' }, { opacity: 1, transform: 'none' }], { duration: 340, easing: 'cubic-bezier(.2,.8,.2,1)' });
   }
   async function refrescar() {
     if (st.modulo === 'reembolsos') {

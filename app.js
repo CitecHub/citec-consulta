@@ -30,6 +30,7 @@
     if (['Activo', 'Suspendido', 'En revisión', 'Atención directiva'].indexOf(s.estado_socio) >= 0) return 'Próxima renovación: ' + (s.proxima_renovacion ? fecha(s.proxima_renovacion) : 'sin registrar');
     return '';
   }
+  function dinero(n) { return '$' + Number(n || 0).toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function nombreCom(s) { var n = (s.nombre_comercial || '').trim(); return n && norm(n) !== norm(s.razon_social) ? n : ''; }
 
   // ---------- login ----------
@@ -426,13 +427,27 @@
     var f = el('div', 'hoja');
     if (!s.facturas_pendientes) { f.appendChild(el('div', 'msg', 'Sin facturas pendientes')); }
     else {
-      f.appendChild(el('div', 'name', s.facturas_pendientes + (s.facturas_pendientes === 1 ? ' factura pendiente' : ' facturas pendientes')));
+      // Montos: solo llegan del servidor para los perfiles autorizados (socios, dirección ejecutiva y financiero)
+      var conMontos = s.deuda_total != null;
+      var cab = el('div', conMontos ? 'deuda-cab' : 'name');
+      if (conMontos) {
+        var ct = el('div'); ct.appendChild(el('div', 'sub', 'Deuda total')); ct.appendChild(el('div', 'deuda-tot', dinero(s.deuda_total))); cab.appendChild(ct);
+        cab.appendChild(el('div', 'sub', s.facturas_pendientes + (s.facturas_pendientes === 1 ? ' factura pendiente' : ' facturas pendientes')));
+      } else cab.textContent = s.facturas_pendientes + (s.facturas_pendientes === 1 ? ' factura pendiente' : ' facturas pendientes');
+      f.appendChild(cab);
       (s.facturas || []).forEach(function (x) {
         var r = el('div', 'fx'), a = el('div'), b = el('div');
         a.appendChild(el('div', null, x.periodo || ('Factura ' + (x.documento || ''))));
         a.appendChild(el('div', 'sub', 'Emitida ' + fecha(x.emision)));
-        b.appendChild(el('div', 'name ' + (x.dias_vencido > 90 ? 'v-bad' : x.dias_vencido > 60 ? 'v-warn' : ''), x.dias_vencido > 0 ? x.dias_vencido + ' días' : 'Por vencer'));
-        b.appendChild(el('div', 'sub', x.dias_vencido > 0 ? 'vencida' : ''));
+        var cls = x.dias_vencido > 90 ? 'v-bad' : x.dias_vencido > 60 ? 'v-warn' : '', txt = x.dias_vencido > 0 ? x.dias_vencido + ' días' : 'Por vencer';
+        if (conMontos && x.saldo != null) {
+          var m = el('div', 'fx-monto', dinero(x.saldo));
+          b.appendChild(m);
+          b.appendChild(el('div', 'sub ' + cls, x.dias_vencido > 0 ? txt + ' vencida' : txt));
+        } else {
+          b.appendChild(el('div', 'name ' + cls, txt));
+          b.appendChild(el('div', 'sub', x.dias_vencido > 0 ? 'vencida' : ''));
+        }
         b.style.textAlign = 'right'; b.style.whiteSpace = 'nowrap'; b.style.flexShrink = '0';
         r.appendChild(a); r.appendChild(b); f.appendChild(r);
       });
@@ -467,7 +482,7 @@
   async function cargar() {
     var rr = await sb.rpc('consulta_resumen_v2');
     if (!rr.error) { resumen = rr.data; pintarResumen(); if (vista === 'des') pintarDesaf(); }
-    var r = await sb.rpc('consulta_socios_v4');
+    var r = await sb.rpc('consulta_socios_v5');
     if (r.error) {
       if (r.error.code === '42501' || /autoriz/i.test(r.error.message || '')) { await sb.auth.signOut({ scope: 'local' }); vistaLogin(); msg('Tu cuenta no está autorizada.', true); }
       else { $('count').textContent = 'No se pudo cargar. Revisa tu conexión.'; }
