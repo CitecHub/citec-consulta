@@ -225,3 +225,8 @@ header .izq{display:flex;align-items:center;min-width:0}
 .cj-op::after{content:"";position:absolute;inset:0;border-radius:inherit;background:radial-gradient(circle at 30% 50%,rgba(150,248,98,.28),transparent 65%);opacity:0;transition:opacity .3s ease;pointer-events:none}
 .cj-op.pulsa::after{opacity:1}
 @media(prefers-reduced-motion:reduce){.cajon.entra *,.cj-op.pulsa .ic{animation:none!important}.cj-op.pulsa{transform:none}.cj-op::after{display:none}}
+
+/* ===== v24: botón de cámara directo; galería y gasto sin documento lado a lado ===== */
+.rb-acc2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.rb-acc2 .rb-sin{padding:12px 8px;font-size:14px;line-height:1.2}
+.rb-sin[disabled]{opacity:.5}

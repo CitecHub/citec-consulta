@@ -217,9 +217,15 @@
   }
 
   // ---- Registrar ----
-  var archivo = el('input'); archivo.type = 'file'; archivo.accept = 'image/*'; archivo.multiple = true; archivo.className = 'hidden'; archivo.id = 'rbArchivo';
-  document.body.appendChild(archivo);
-  archivo.onchange = function () { var f = Array.prototype.slice.call(archivo.files || []); archivo.value = ''; if (f.length) subirFotos(f); };
+  // Dos selectores: la cámara (capture abre la cámara trasera directamente) y la galería (varias fotos a la vez).
+  // Un solo selector con "multiple" hace que Android abra solo la galería, sin ofrecer la cámara.
+  function selector(id, camara) {
+    var a = el('input'); a.type = 'file'; a.accept = 'image/*'; a.className = 'hidden'; a.id = id;
+    if (camara) a.setAttribute('capture', 'environment'); else a.multiple = true;
+    a.onchange = function () { var f = Array.prototype.slice.call(a.files || []); a.value = ''; if (f.length) subirFotos(f); };
+    document.body.appendChild(a); return a;
+  }
+  var camara = selector('rbCamara', true), galeria = selector('rbArchivo', false);
 
   function nuevoDoc(o) {
     var d = { uid: Math.random().toString(36).slice(2), ruta: null, preview: null, sinDoc: false, fecha: '', lugar: '', total: '', tipo_gasto: 'comida', tipo_respaldo: 'factura_electronica',
@@ -229,11 +235,14 @@
   }
   function vistaRegistrar() {
     var acc = el('div', 'rb-acc');
-    var bf = el('button', 'rb-foto'); bf.innerHTML = IC.camara; bf.appendChild(document.createTextNode('Tomar o subir fotos')); bf.id = 'rbFotos';
-    bf.disabled = !!st.procesando; bf.onclick = function () { archivo.click(); };
-    var bs = el('button', 'rb-sin', 'Registrar un gasto sin documento'); bs.id = 'rbSinDoc';
+    var bf = el('button', 'rb-foto'); bf.innerHTML = IC.camara; bf.appendChild(document.createTextNode('Tomar foto')); bf.id = 'rbFotos';
+    bf.disabled = !!st.procesando; bf.onclick = function () { camara.click(); };
+    var bg = el('button', 'rb-sin', 'Subir de la galería'); bg.id = 'rbGaleria';
+    bg.disabled = !!st.procesando; bg.onclick = function () { galeria.click(); };
+    var bs = el('button', 'rb-sin', 'Gasto sin documento'); bs.id = 'rbSinDoc';
     bs.onclick = function () { st.cola.unshift(nuevoDoc({ sinDoc: true, fecha: hoy(), tipo_gasto: 'estacionamiento' })); st.cur = 0; pintar(); };
-    acc.appendChild(bf); acc.appendChild(bs); mod.appendChild(acc);
+    var fila = el('div', 'rb-acc2'); fila.appendChild(bg); fila.appendChild(bs);
+    acc.appendChild(bf); acc.appendChild(fila); mod.appendChild(acc);
     if (st.procesando) { var p = el('div', 'rb-leyendo'); p.appendChild(el('i')); p.appendChild(document.createTextNode(st.procesando)); mod.appendChild(p); }
     var s = solicitud();
     if (s && s.estado === 'enviando') mod.appendChild(el('p', 'msg', 'Tu solicitud se está enviando. Espera un momento antes de agregar más gastos.'));
