@@ -267,7 +267,7 @@
         if (x.preview) { var im = el('img'); im.src = x.preview; im.alt = ''; mini.appendChild(im); }
         f.appendChild(mini);
         var mid = el('div'); mid.appendChild(el('div', 'name', x.lugar || (x.sinDoc ? 'Gasto sin documento' : 'Recibo sin completar')));
-        mid.appendChild(el('div', 'sub', (x.fecha ? fecha(x.fecha) + ' · ' : '') + (TIPOS.filter(function (t) { return t[0] === x.tipo_gasto; })[0] || ['', ''])[1])); f.appendChild(mid);
+        mid.appendChild(el('div', 'sub', (x.fecha ? fecha(x.fecha) + ' · ' : '') + (x.lineas && x.lineas.length > 1 ? x.lineas.length + ' consumos' : nombreTipo(x.lineas ? x.lineas[0].tipo_gasto : x.tipo_gasto)))); f.appendChild(mid);
         f.appendChild(el('div', 'rb-val', Number(x.total) > 0 ? money(x.total) : '—'));
         f.onclick = function () { st.cur = st.cola.indexOf(x); pintar(); window.scrollTo(0, 0); };
         h.appendChild(f);
@@ -276,8 +276,50 @@
     }
   }
   function campo(label, input, full) { var c = el('div', 'rb-campo' + (full ? ' full' : '')); var l = el('label', null, label); var id = 'rb-' + Math.random().toString(36).slice(2, 8); input.id = id; l.htmlFor = id; c.appendChild(l); c.appendChild(input); return c; }
+
+  // ---- Consumos de un recibo ----
+  // Un recibo puede traer varios consumos (comida, parqueadero, una comida con un socio…). Cada consumo es una
+  // "línea" con su tipo de gasto, su valor, sus preguntas y su cuenta; al agregar, cada línea se guarda como un gasto
+  // aparte con la misma foto. La línea hereda del recibo la fecha, el lugar, el respaldo y la foto.
+  function nuevaLinea(d, o) {
+    var L = Object.create(d);
+    L.total = ''; L.tipo_gasto = 'comida'; L.ans = {}; L.override = null; L.cambiar = false; L.isd = ''; L.auto = false;
+    for (var k in o) L[k] = o[k];
+    return L;
+  }
+  function lineas(d) {
+    if (!d.lineas) { d.lineas = [nuevaLinea(d, { tipo_gasto: d.tipo_gasto, ans: d.ans, override: d.override, isd: d.isd, auto: true })]; d.abierta = 0; }
+    var ls = d.lineas;
+    if (ls.length === 1) ls[0].total = d.total; // un solo consumo: vale lo mismo que el recibo
+    else ls.forEach(function (L, i) { // la línea "automática" se queda con lo que falta repartir
+      if (!L.auto) return;
+      var otros = 0; ls.forEach(function (M, j) { if (j !== i) otros += Number(M.total) || 0; });
+      var r = r2((Number(d.total) || 0) - otros); L.total = r > 0 ? r.toFixed(2) : '';
+    });
+    return ls;
+  }
+  function repartido(d) { return r2(lineas(d).reduce(function (s, L) { return s + (Number(L.total) || 0); }, 0)); }
+  var CABECERA = ['la fecha', 'el lugar', 'el motivo', 'el valor'];
+  function faltaRecibo(d) {
+    var ls = lineas(d), out = [];
+    if (!d.fecha) out.push('la fecha');
+    if (!(Number(d.total) > 0)) out.push(ls.length > 1 ? 'el total del recibo' : 'el valor');
+    if (!String(d.lugar || '').trim()) out.push('el lugar');
+    if (d.sinDoc && !String(d.motivo || '').trim()) out.push('el motivo');
+    if (ls.length === 1) return out.concat(faltantes(ls[0]).filter(function (x) { return CABECERA.indexOf(x) < 0; }));
+    ls.forEach(function (L, i) {
+      var f = faltantes(L).filter(function (x) { return CABECERA.indexOf(x) < 0; });
+      if (!(Number(L.total) > 0)) f.unshift('el valor');
+      if (f.length) out.push('consumo ' + (i + 1) + ' (' + f.join(', ') + ')');
+    });
+    if (Number(d.total) > 0 && Math.abs(repartido(d) - Number(d.total)) > 0.005) out.push('que los consumos sumen el total');
+    return out;
+  }
+  function nombreTipo(t) { return (TIPOS.filter(function (x) { return x[0] === t; })[0] || ['', 'Otro'])[1]; }
+
   function tarjeta(d) {
-    var c = el('div', 'card rb-card'), resumenVivo = function () {};
+    var ls = lineas(d), multi = ls.length > 1;
+    var c = el('div', 'card rb-card'), resumenVivo = function () {}, vivos = [];
     var cab = el('div', 'rb-cab'); cab.appendChild(el('span', 'k', d.lectura ? 'Esto leyó la app · revisa' : d.sinDoc ? 'Completa los datos' : 'Completa los datos del recibo'));
     cab.appendChild(el('span', 'rb-pill ' + (d.sinDoc ? 'bad' : RESP_NORMAL.indexOf(d.tipo_respaldo) >= 0 ? 'ok' : 'warn'), d.sinDoc ? 'Sin documento' : RESP[d.tipo_respaldo]));
     c.appendChild(cab);
@@ -295,17 +337,9 @@
     var cs = el('div', 'rb-campos');
     var fF = el('input'); fF.type = 'date'; fF.value = d.fecha || ''; fF.max = hoy(); fF.oninput = fF.onchange = function () { d.fecha = fF.value; actualizar(); };
     var fT = el('input'); fT.type = 'number'; fT.step = '0.01'; fT.min = '0'; fT.inputMode = 'decimal'; fT.value = d.total; fT.placeholder = '0.00'; fT.dataset.campo = 'total';
-    var bucket = Number(d.total) > DETALLE;
-    fT.oninput = function () {
-      d.total = fT.value;
-      // Si el valor cruza los $40, aparecen (o se van) las preguntas de detalle sin perder el cursor
-      if ((Number(d.total) > DETALLE) !== bucket && d.tipo_gasto === 'comida' && d.ans.ctx) { pintar(); var n = mod.querySelector('[data-campo=total]'); if (n) n.focus(); return; }
-      actualizar();
-    };
+    fT.oninput = function () { d.total = fT.value; actualizar(); };
     var fL = el('input'); fL.type = 'text'; fL.value = d.lugar; fL.placeholder = d.sinDoc ? 'Ej.: parqueadero de calle en Cumbayá' : 'Nombre del lugar'; fL.maxLength = 200; fL.oninput = function () { d.lugar = fL.value; actualizar(); };
-    var fG = el('select'); TIPOS.forEach(function (t) { var o = el('option', null, t[1]); o.value = t[0]; fG.appendChild(o); }); fG.value = d.tipo_gasto;
-    fG.onchange = function () { d.tipo_gasto = fG.value; d.ans = {}; d.override = null; pintar(); };
-    cs.appendChild(campo('Fecha', fF)); cs.appendChild(campo('Valor (USD)', fT)); cs.appendChild(campo('Lugar', fL, true)); cs.appendChild(campo('Tipo de gasto', fG, !d.sinDoc));
+    cs.appendChild(campo('Fecha', fF)); cs.appendChild(campo(multi ? 'Total del recibo (USD)' : 'Valor (USD)', fT)); cs.appendChild(campo('Lugar', fL, true));
     if (!d.sinDoc) {
       var fR = el('select'); Object.keys(RESP).forEach(function (k) { var o = el('option', null, RESP[k]); o.value = k; fR.appendChild(o); }); fR.value = d.tipo_respaldo;
       fR.onchange = function () { d.tipo_respaldo = fR.value; pintar(); };
@@ -316,59 +350,134 @@
     }
     c.appendChild(cs);
     var avBox = el('div'); c.appendChild(avBox);
-    preguntas(d).forEach(function (q) {
-      var p = el('div', 'rb-preg'); p.appendChild(el('div', 'q', q.label));
-      if (q.kind === 'detalle') {
-        var socio = d.ans.ctx === 'socio', g = el('div', 'rb-campos'); g.style.marginTop = '0';
-        var ip = el('input'); ip.type = 'number'; ip.min = '1'; ip.step = '1'; ip.inputMode = 'numeric'; ip.value = d.ans.personas || ''; ip.oninput = function () { d.ans.personas = ip.value; actualizar(); };
-        var iq = el('input'); iq.type = 'text'; iq.maxLength = 120; iq.value = d.ans.quien || ''; iq.oninput = function () { d.ans.quien = iq.value; actualizar(); };
-        g.appendChild(campo('Cuántas personas', ip)); g.appendChild(campo(socio ? 'Socio o empresa' : 'Motivo o viaje', iq)); p.appendChild(g);
-      } else if (q.kind === 'manual') {
-        var sm = el('select'); var o0 = el('option', null, 'Elige una cuenta'); o0.value = ''; sm.appendChild(o0);
-        cuentas().forEach(function (k) { var o = el('option', null, k.nombre); o.value = k.nombre; sm.appendChild(o); }); sm.value = d.ans.manual || '';
-        sm.onchange = function () { d.ans.manual = sm.value; pintar(); };
-        var cm = el('div', 'rb-campo full'); cm.appendChild(sm); sm.setAttribute('aria-label', q.label); p.appendChild(cm);
-      } else {
-        var ops = el('div', 'rb-ops'); ops.setAttribute('role', 'group'); ops.setAttribute('aria-label', q.label);
-        q.opts.forEach(function (op) {
-          var b = el('button', 'rb-op' + (d.ans[q.id] === op[0] ? ' on' : ''), op[1]); b.setAttribute('aria-pressed', d.ans[q.id] === op[0] ? 'true' : 'false');
-          b.onclick = function () { d.ans[q.id] = op[0]; if (q.id === 'ctx' || q.id === 'socios') delete d.ans.pais; d.override = null; pintar(); };
-          ops.appendChild(b);
-        });
-        p.appendChild(ops);
+
+    // Cuerpo editable de un consumo: tipo de gasto, valor (si hay varios), preguntas, ISD y cuenta
+    function cuerpo(L, i, cont) {
+      var g = el('div', 'rb-campos'); if (multi) g.style.marginTop = '10px';
+      var fG = el('select'); TIPOS.forEach(function (t) { var o = el('option', null, t[1]); o.value = t[0]; fG.appendChild(o); }); fG.value = L.tipo_gasto;
+      fG.onchange = function () { L.tipo_gasto = fG.value; L.ans = {}; L.override = null; pintar(); };
+      g.appendChild(campo('Tipo de gasto', fG, !multi));
+      if (multi) {
+        var fV = el('input'); fV.type = 'number'; fV.step = '0.01'; fV.min = '0'; fV.inputMode = 'decimal'; fV.value = L.total; fV.placeholder = '0.00'; fV.dataset.campo = 'linea' + i;
+        fV.oninput = function () { L.total = fV.value; L.auto = false; actualizar(); };
+        g.appendChild(campo('Valor (USD)', fV));
+        if (L.auto) { var h = el('div', 'rb-auto', 'Se ajusta solo con lo que falta repartir'); g.appendChild(h); }
       }
-      c.appendChild(p);
-    });
-    if (d.ans.pais === 'fuera') {
-      var gi = el('div', 'rb-campos'), ii = el('input'); ii.type = 'number'; ii.step = '0.01'; ii.min = '0'; ii.inputMode = 'decimal'; ii.value = d.isd; ii.oninput = function () { d.isd = ii.value; };
-      gi.appendChild(campo('ISD pagado, si aplica (USD)', ii, true)); c.appendChild(gi);
+      cont.appendChild(g);
+      preguntas(L).forEach(function (q) {
+        var p = el('div', 'rb-preg'); p.appendChild(el('div', 'q', q.label));
+        if (q.kind === 'detalle') {
+          var socio = L.ans.ctx === 'socio', gg = el('div', 'rb-campos'); gg.style.marginTop = '0';
+          var ip = el('input'); ip.type = 'number'; ip.min = '1'; ip.step = '1'; ip.inputMode = 'numeric'; ip.value = L.ans.personas || ''; ip.oninput = function () { L.ans.personas = ip.value; actualizar(); };
+          var iq = el('input'); iq.type = 'text'; iq.maxLength = 120; iq.value = L.ans.quien || ''; iq.oninput = function () { L.ans.quien = iq.value; actualizar(); };
+          gg.appendChild(campo('Cuántas personas', ip)); gg.appendChild(campo(socio ? 'Socio o empresa' : 'Motivo o viaje', iq)); p.appendChild(gg);
+        } else if (q.kind === 'manual') {
+          var sm = el('select'); var o0 = el('option', null, 'Elige una cuenta'); o0.value = ''; sm.appendChild(o0);
+          cuentas().forEach(function (k) { var o = el('option', null, k.nombre); o.value = k.nombre; sm.appendChild(o); }); sm.value = L.ans.manual || '';
+          sm.onchange = function () { L.ans.manual = sm.value; pintar(); };
+          var cm = el('div', 'rb-campo full'); cm.appendChild(sm); sm.setAttribute('aria-label', q.label); p.appendChild(cm);
+        } else {
+          var ops = el('div', 'rb-ops'); ops.setAttribute('role', 'group'); ops.setAttribute('aria-label', q.label);
+          q.opts.forEach(function (op) {
+            var b = el('button', 'rb-op' + (L.ans[q.id] === op[0] ? ' on' : ''), op[1]); b.setAttribute('aria-pressed', L.ans[q.id] === op[0] ? 'true' : 'false');
+            b.onclick = function () { L.ans[q.id] = op[0]; if (q.id === 'ctx' || q.id === 'socios') delete L.ans.pais; L.override = null; pintar(); };
+            ops.appendChild(b);
+          });
+          p.appendChild(ops);
+        }
+        cont.appendChild(p);
+      });
+      if (L.ans.pais === 'fuera') {
+        var gi = el('div', 'rb-campos'), ii = el('input'); ii.type = 'number'; ii.step = '0.01'; ii.min = '0'; ii.inputMode = 'decimal'; ii.value = L.isd; ii.oninput = function () { L.isd = ii.value; };
+        gi.appendChild(campo('ISD pagado, si aplica (USD)', ii, true)); cont.appendChild(gi);
+      }
+      var res = el('div'); cont.appendChild(res);
+      vivos.push(function () {
+        res.textContent = '';
+        var cta = cuentaFinal(L);
+        var cb = el('div', 'rb-cuenta'); cb.appendChild(el('div', 'k', 'Cuenta de egreso'));
+        if (cta) {
+          cb.appendChild(el('div', 'v', cta));
+          var cambiada = L.override && L.override !== cuentaRegla(L);
+          cb.appendChild(el('div', 'g', 'Grupo: ' + (grupoDe(cta) || '—') + (cambiada ? ' · cambiada a mano (finanzas lo verá)' : ' · sale de tus respuestas')));
+          if (L.cambiar) {
+            var sc = el('select'); var o1 = el('option', null, 'Usar la sugerida'); o1.value = ''; sc.appendChild(o1);
+            cuentas().forEach(function (k) { var o = el('option', null, k.nombre); o.value = k.nombre; sc.appendChild(o); }); sc.value = L.override || '';
+            sc.onchange = function () { L.override = sc.value || null; L.cambiar = false; pintar(); };
+            var w = el('div', 'rb-campo'); w.style.marginTop = '10px'; sc.setAttribute('aria-label', 'Cuenta de egreso'); w.appendChild(sc); cb.appendChild(w);
+          } else { var bc = el('button', 'cambiar', 'Cambiar cuenta'); bc.onclick = function () { L.cambiar = true; pintar(); }; cb.appendChild(bc); }
+        } else cb.appendChild(el('div', 'g', 'Responde la pregunta para ver la cuenta'));
+        res.appendChild(cb);
+      });
+      if (multi) {
+        var bq = el('button', 'rb-quitar-linea', 'Quitar este consumo');
+        bq.onclick = function () {
+          ls.splice(i, 1);
+          if (ls.length === 1) { ls[0].auto = true; d.tipo_gasto = ls[0].tipo_gasto; }
+          else if (!ls.some(function (M) { return M.auto; })) ls[0].auto = true;
+          d.abierta = Math.max(0, Math.min(d.abierta, ls.length - 1)); pintar();
+        };
+        cont.appendChild(bq);
+      }
     }
-    var res = el('div'); c.appendChild(res);
+
+    var bucket = ls.map(function (L) { return Number(L.total) > DETALLE; });
+    if (!multi) cuerpo(ls[0], 0, c);
+    else {
+      c.appendChild(el('div', 'rb-sec', 'Consumos de este recibo'));
+      ls.forEach(function (L, i) {
+        var abierta = i === d.abierta, box = el('div', 'rb-linea' + (abierta ? ' abierta' : ''));
+        var hd = el('button', 'rb-lcab'); hd.setAttribute('aria-expanded', abierta ? 'true' : 'false');
+        hd.appendChild(el('span', 'n', String(i + 1)));
+        hd.appendChild(el('b', null, nombreTipo(L.tipo_gasto)));
+        var vv = el('span', 'v', Number(L.total) > 0 ? money(L.total) : '$—'); hd.appendChild(vv);
+        hd.onclick = function () { if (d.abierta !== i) { d.abierta = i; pintar(); } };
+        box.appendChild(hd);
+        var pie = el('div', 'rb-lcta'); box.appendChild(pie);
+        vivos.push(function () {
+          vv.textContent = Number(L.total) > 0 ? money(L.total) : '$—';
+          if (abierta) { pie.textContent = ''; return; }
+          var cta = cuentaFinal(L), f = faltantes(L).filter(function (x) { return CABECERA.indexOf(x) < 0; });
+          pie.textContent = cta && !f.length ? '→ ' + cta : 'Falta: ' + (f.length ? f.join(', ') : 'la cuenta');
+          pie.classList.toggle('falta', !(cta && !f.length));
+        });
+        if (abierta) cuerpo(L, i, box);
+        c.appendChild(box);
+      });
+    }
+    var ad = el('button', 'rb-sin rb-mas-linea', '+ Agregar otro consumo');
+    ad.onclick = function () {
+      if (ls.length === 1) { ls[0].total = d.total; d.tipo_gasto = ls[0].tipo_gasto; }
+      ls.push(nuevaLinea(d, { tipo_gasto: 'comida' })); d.abierta = ls.length - 1; pintar();
+      var n = mod.querySelector('[data-campo=linea' + d.abierta + ']'); if (n) { n.focus(); n.scrollIntoView({ block: 'center', behavior: REDUCIR ? 'auto' : 'smooth' }); }
+    };
+    c.appendChild(ad);
+    var cuadre = el('div', 'rb-cuadre'); if (multi) c.appendChild(cuadre);
+
     var bot = el('div', 'rb-botones');
     var bd = el('button', 'rb-btn', 'Descartar'); bd.onclick = function () { st.cola.splice(st.cola.indexOf(d), 1); if (st.cur >= st.cola.length) st.cur = Math.max(0, st.cola.length - 1); pintar(); };
-    var ba = el('button', 'rb-btn pri', 'Agregar a mi solicitud'); ba.id = 'rbAgregar'; ba.onclick = function () { agregar(d, ba); };
+    var ba = el('button', 'rb-btn pri', multi ? 'Agregar ' + ls.length + ' gastos' : 'Agregar a mi solicitud'); ba.id = 'rbAgregar'; ba.onclick = function () { agregar(d, ba); };
     bot.appendChild(bd); bot.appendChild(ba); c.appendChild(bot);
     var falta = el('div', 'rb-falta'); c.appendChild(falta);
     function actualizar() {
+      lineas(d);
+      // Si un consumo de comida cruza los $40, aparecen (o se van) las preguntas de detalle sin perder el cursor
+      if (ls.some(function (L, i) { return (Number(L.total) > DETALLE) !== bucket[i] && L.tipo_gasto === 'comida' && L.ans.ctx; })) {
+        var foco = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.campo : null;
+        pintar(); if (foco) { var n = mod.querySelector('[data-campo=' + foco + ']'); if (n) n.focus(); }
+        return;
+      }
       resumenVivo();
       avBox.textContent = '';
       avisos(d).forEach(function (a) { var x = el('div', 'rb-aviso' + (a[0] === 'bad' ? ' bad' : '')); x.appendChild(el('span', null, a[1])); avBox.appendChild(x); });
-      res.textContent = '';
-      var cta = cuentaFinal(d);
-      var cb = el('div', 'rb-cuenta'); cb.appendChild(el('div', 'k', 'Cuenta de egreso'));
-      if (cta) {
-        cb.appendChild(el('div', 'v', cta));
-        var cambiada = d.override && d.override !== cuentaRegla(d);
-        cb.appendChild(el('div', 'g', 'Grupo: ' + (grupoDe(cta) || '—') + (cambiada ? ' · cambiada a mano (finanzas lo verá)' : ' · sale de tus respuestas')));
-        if (d.cambiar) {
-          var sc = el('select'); var o1 = el('option', null, 'Usar la sugerida'); o1.value = ''; sc.appendChild(o1);
-          cuentas().forEach(function (k) { var o = el('option', null, k.nombre); o.value = k.nombre; sc.appendChild(o); }); sc.value = d.override || '';
-          sc.onchange = function () { d.override = sc.value || null; d.cambiar = false; pintar(); };
-          var w = el('div', 'rb-campo'); w.style.marginTop = '10px'; sc.setAttribute('aria-label', 'Cuenta de egreso'); w.appendChild(sc); cb.appendChild(w);
-        } else { var bc = el('button', 'cambiar', 'Cambiar cuenta'); bc.onclick = function () { d.cambiar = true; pintar(); }; cb.appendChild(bc); }
-      } else cb.appendChild(el('div', 'g', 'Responde la pregunta para ver la cuenta'));
-      res.appendChild(cb);
-      var f = faltantes(d);
+      vivos.forEach(function (f) { f(); });
+      if (multi) {
+        var rep = repartido(d), tot = r2(Number(d.total) || 0), dif = r2(tot - rep);
+        cuadre.textContent = ''; cuadre.className = 'rb-cuadre' + (Math.abs(dif) < 0.005 && tot > 0 ? ' ok' : ' mal');
+        cuadre.appendChild(el('span', null, 'Repartido')); cuadre.appendChild(el('b', null, money(rep) + ' de ' + money(tot)));
+        cuadre.appendChild(el('i', null, !(tot > 0) ? 'Falta el total' : Math.abs(dif) < 0.005 ? '✓ Cuadra' : dif > 0 ? 'Faltan ' + money(dif) : 'Sobran ' + money(-dif)));
+      }
+      var f = faltaRecibo(d);
       ba.disabled = f.length > 0 || !!st.procesando && !d.ruta && !d.sinDoc;
       falta.textContent = f.length ? 'Falta: ' + f.join(', ') : '';
     }
@@ -376,19 +485,38 @@
     return c;
   }
   async function agregar(d, btn) {
-    if (faltantes(d).length) return;
-    var cta = cuentaFinal(d), sug = cuentaRegla(d);
-    var resp = {}; for (var k in d.ans) resp[k] = d.ans[k];
-    var p = { fecha: d.fecha, lugar: String(d.lugar).trim(), ciudad: d.ciudad, valor: r2(d.total), isd: d.ans.pais === 'fuera' ? r2(Number(d.isd) || 0) : 0,
-      cuenta: cta, cuenta_sugerida: sug || cta, tipo_gasto: d.tipo_gasto, tipo_respaldo: d.sinDoc ? null : d.tipo_respaldo, sin_documento: d.sinDoc,
-      numero_documento: d.numero, motivo: d.sinDoc ? d.motivo : null, respuestas: resp, avisos: avisos(d).map(function (a) { return a[1]; }),
-      lectura: d.lectura, ruta_foto: d.sinDoc ? null : d.ruta };
+    if (faltaRecibo(d).length) return;
+    var ls = lineas(d).slice(), n = ls.length, guardados = 0, ultima = '';
+    var avRecibo = avisos(d).map(function (a) { return a[1]; });
+    if (n > 1) avRecibo.push('Parte de un recibo de ' + money(d.total) + ' dividido en ' + n + ' consumos.');
     btn.disabled = true; btn.textContent = 'Guardando…';
-    var r = await sb.rpc('rb_guardar_gasto', { p: p });
-    if (r.error) { btn.disabled = false; btn.textContent = 'Agregar a mi solicitud'; toast(errTexto(r.error), true); return; }
-    if (st.info) st.info.solicitud = r.data;
+    for (var i = 0; i < ls.length; i++) {
+      var L = ls[i], cta = cuentaFinal(L), sug = cuentaRegla(L);
+      var resp = {}; for (var k in L.ans) resp[k] = L.ans[k];
+      var p = { fecha: d.fecha, lugar: String(d.lugar).trim(), ciudad: d.ciudad, valor: r2(L.total), isd: L.ans.pais === 'fuera' ? r2(Number(L.isd) || 0) : 0,
+        cuenta: cta, cuenta_sugerida: sug || cta, tipo_gasto: L.tipo_gasto, tipo_respaldo: d.sinDoc ? null : d.tipo_respaldo, sin_documento: d.sinDoc,
+        numero_documento: d.numero, motivo: d.sinDoc ? d.motivo : null, respuestas: resp, avisos: avRecibo,
+        lectura: d.lectura, ruta_foto: d.sinDoc ? null : d.ruta };
+      var r = await sb.rpc('rb_guardar_gasto', { p: p });
+      if (r.error) {
+        // Los consumos ya guardados salen del recibo para no duplicarlos si se reintenta
+        if (guardados) {
+          var hecho = ls.slice(0, i).reduce(function (s2, M) { return s2 + (Number(M.total) || 0); }, 0);
+          d.lineas = d.lineas.filter(function (M) { return ls.indexOf(M) >= i; });
+          d.total = r2((Number(d.total) || 0) - hecho).toFixed(2);
+          if (!d.lineas.some(function (M) { return M.auto; })) d.lineas[0].auto = true;
+          d.abierta = 0;
+        }
+        btn.disabled = false; btn.textContent = d.lineas.length > 1 ? 'Agregar ' + d.lineas.length + ' gastos' : 'Agregar a mi solicitud';
+        if (st.info) pintar();
+        toast((guardados ? 'Se guardaron ' + guardados + ' de ' + n + ' consumos. ' : '') + errTexto(r.error), true);
+        return;
+      }
+      if (st.info) st.info.solicitud = r.data;
+      guardados++; ultima = cta;
+    }
     st.cola.splice(st.cola.indexOf(d), 1); if (st.cur >= st.cola.length) st.cur = Math.max(0, st.cola.length - 1);
-    toast('Agregado a tu solicitud: ' + cta);
+    toast(n > 1 ? n + ' gastos agregados a tu solicitud' : 'Agregado a tu solicitud: ' + ultima);
     pintar(); window.scrollTo(0, 0);
   }
 
